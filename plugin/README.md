@@ -62,6 +62,10 @@ auto-rollback, `verify`, `undo` and `publish` work as for pages. Built-in operat
 ## Hooks
 
 - `safety-guard.sh` (PreToolUse Bash), for everyone: blocks Sitecore serialization push (exit 2 with the reason) and asks before recursive deletes (`rm -rf`, `find -delete`).
+  A development project can opt in to push to named non-production environments: list them, one per line (`#` comments),
+  in `.content-ops/ser-push-envs` at the project root. A push then becomes an approval prompt when every push in the command
+  names its environment (`-n dev` / `--environment-name dev`) and that name is listed. A missing `-n`, an unlisted name, or
+  a name containing `prod`, `prd` or `live` stays blocked, even if it is listed.
 - `write-confirm.sh` (PreToolUse Bash): any `content-ops apply|publish|create|undo|delete apply|delete undo` becomes an explicit
   approval prompt that restates the environment and whether it is production; `setup --from-env-local` asks too, because it writes credentials outside the repo.
 
