@@ -30,8 +30,10 @@ test('T1: claude plugin validate passes when the claude CLI is available', (t) =
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cops-hook-'));
 fs.mkdirSync(path.join(home, '.content-ops'), { recursive: true });
-const runHook = (script, input, _unused) => {
-  return spawnSync(path.join(plugin, 'scripts', script), [], { input, encoding: 'utf8', env: { ...process.env, CONTENT_OPS_HOME: path.join(home, '.content-ops') } });
+// CLAUDE_PROJECT_DIR is pinned to an empty project so a real one (tests run inside Claude Code) never opts a push in.
+const noOptIn = fs.mkdtempSync(path.join(os.tmpdir(), 'cops-proj-'));
+const runHook = (script, input, projectDir = noOptIn) => {
+  return spawnSync(path.join(plugin, 'scripts', script), [], { input, encoding: 'utf8', env: { ...process.env, CONTENT_OPS_HOME: path.join(home, '.content-ops'), CLAUDE_PROJECT_DIR: projectDir } });
 };
 const cmd = (c) => JSON.stringify({ tool_name: 'Bash', tool_input: { command: c } });
 test('T2: safety-guard blocks serialization push for everyone, inside pipelines and sh -c too', () => {
@@ -39,6 +41,44 @@ test('T2: safety-guard blocks serialization push for everyone, inside pipelines 
     const r = runHook('safety-guard.sh', cmd(c));
     assert.equal(r.status, 2, `${c}: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, /serialization push/);
+  }
+});
+test('T2: ser push opt-in: listed non-production environments ask, everything else stays blocked', () => {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'cops-optin-'));
+  fs.mkdirSync(path.join(proj, '.content-ops'));
+  fs.writeFileSync(path.join(proj, '.content-ops', 'ser-push-envs'), '# environments ser push may target\ndev\nqa   # shared QA\nproduction\n');
+  const ask = (c) => { const r = runHook('safety-guard.sh', cmd(c), proj); assert.equal(r.status, 0, `${c}: ${r.stderr}`); return JSON.parse(r.stdout).hookSpecificOutput; };
+  for (const c of ['dotnet sitecore ser push -n dev', 'dotnet sitecore ser push -n dev --include Project.RiteHite --what-if', 'cd x && dotnet sitecore serialization push --environment-name qa', 'dotnet sitecore ser push --environment-name=dev', 'sh -c "dotnet sitecore ser push -n dev"', 'dotnet sitecore ser push -n dev && dotnet sitecore ser push -n qa']) {
+    const h = ask(c);
+    assert.equal(h.permissionDecision, 'ask', c);
+    assert.match(h.permissionDecisionReason, /SERIALIZATION PUSH to (dev|qa)/, c);
+  }
+  assert.match(ask('dotnet sitecore ser push -n dev && dotnet sitecore ser push -n qa').permissionDecisionReason, /to dev, qa:/);
+  const blocked = {
+    'dotnet sitecore ser push': /does not name its environment/,
+    'dotnet sitecore ser push -n prod': /looks like production/,
+    'dotnet sitecore ser push -n production': /looks like production/, // listed, still refused
+    'dotnet sitecore ser push -n PRD-eu': /looks like production/,
+    'dotnet sitecore ser push -n live': /looks like production/,
+    'dotnet sitecore ser push -n uat': /not listed/,
+    'dotnet sitecore ser push -n dev; dotnet sitecore ser push -n prod': /looks like production/,
+    'dotnet sitecore ser push -n dev || dotnet sitecore ser push': /does not name its environment/,
+    'sh -c "dotnet sitecore ser push -n prod"': /looks like production/,
+    'dotnet sitecore ser push -n de$v': /not a plain name/,
+  };
+  for (const [c, why] of Object.entries(blocked)) {
+    const r = runHook('safety-guard.sh', cmd(c), proj);
+    assert.equal(r.status, 2, `${c}: ${r.stdout}`);
+    assert.match(r.stderr, why, c);
+  }
+  // no opt-in file, an empty one, or no project dir at all: blocked as before
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'cops-empty-'));
+  fs.mkdirSync(path.join(empty, '.content-ops'));
+  fs.writeFileSync(path.join(empty, '.content-ops', 'ser-push-envs'), '# nothing yet\n');
+  for (const dir of [noOptIn, empty, '']) {
+    const r = runHook('safety-guard.sh', cmd('dotnet sitecore ser push -n dev'), dir);
+    assert.equal(r.status, 2, dir);
+    assert.match(r.stderr, /not opted in/, dir);
   }
 });
 test('T2: safety-guard asks on recursive deletes, leaves git alone, ignores non-JSON or non-Bash input', () => {

@@ -26,6 +26,13 @@ test('C1: hooks work with no node on PATH', () => {
   const w = run('write-confirm.sh', cmd('node bin/content-ops.mjs apply --run r --confirm dev'));
   assert.equal(w.status, 0);
   assert.equal(JSON.parse(w.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'cops-optin2-'));
+  fs.mkdirSync(path.join(proj, '.content-ops'));
+  fs.writeFileSync(path.join(proj, '.content-ops', 'ser-push-envs'), 'dev\n');
+  const a = run('safety-guard.sh', cmd('dotnet sitecore ser push -n dev'), undefined, { CLAUDE_PROJECT_DIR: proj });
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(JSON.parse(a.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(run('safety-guard.sh', cmd('dotnet sitecore ser push -n prod'), undefined, { CLAUDE_PROJECT_DIR: proj }).status, 2);
 });
 test('I4: --prod passes the guard; the engine and write-confirm handle production', () => {
   assert.equal(run('safety-guard.sh', cmd('node bin/content-ops.mjs apply --run r --confirm prod --prod')).status, 0);

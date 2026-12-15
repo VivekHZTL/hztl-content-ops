@@ -32,8 +32,9 @@ write anything to Sitecore without their yes.
 8. **Secrets stay in files.** Never read, print or paste `~/.content-ops/**/*.env`, `.env.local`, or
    anything called a key, token or secret. If a value like that appears in output, stop and say so.
 9. **Content runs never touch git.** Do not commit, push, or change branches as part of content work; that is
-   the developers' job. The safety-guard hook blocks serialization push and asks before recursive deletes; do not
-   route around it.
+   the developers' job. The safety-guard hook blocks serialization push (except to non-production environments a
+   project lists in `.content-ops/ser-push-envs`, which ask) and asks before recursive deletes; do not route around
+   it, and never add to that file yourself.
 10. **Nothing writes to Sitecore outside the engine.** When no command fits, build an operation
    (content-ops-build): its build step only reads and proposes change sets; the engine applies them with the
    journal, read-back and undo. The plugin limits how things are done, never what can be done.
